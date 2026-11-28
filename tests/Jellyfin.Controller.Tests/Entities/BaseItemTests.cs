@@ -157,10 +157,62 @@ public class BaseItemTests
         Assert.Equal(BaseItem.GetItemByNameFolderName(name), BaseItem.GetItemByNameFolderName(name));
     }
 
+    [Theory]
+    [InlineData("??????")]
+    [InlineData("<>")]
+    [InlineData(" . ")]
+    [InlineData("\u0001\u0002")]
+    [InlineData("...")]
+    public void GetItemByNameFolderName_NameWithoutUsableCharacters_GetsAPlaceholder(string name)
+    {
+        SetupStrippingFileSystem();
+
+        var folderName = BaseItem.GetItemByNameFolderName(name);
+
+        Assert.False(string.IsNullOrEmpty(folderName));
+        Assert.NotEqual(".", folderName);
+        Assert.NotEqual("..", folderName);
+        Assert.Equal(folderName, Path.GetFileName(folderName));
+        Assert.Matches("^_-[0-9a-f]{32}$", folderName);
+    }
+
+    [Fact]
+    public void GetItemByNameFolderName_EmptyNames_StayStableAndDistinct()
+    {
+        SetupStrippingFileSystem();
+
+        Assert.Equal(
+            BaseItem.GetItemByNameFolderName("??????"),
+            BaseItem.GetItemByNameFolderName("??????"));
+        Assert.NotEqual(
+            BaseItem.GetItemByNameFolderName("??????"),
+            BaseItem.GetItemByNameFolderName("<>"));
+    }
+
     private static void SetupPassThroughFileSystem()
     {
         var fileSystem = new Mock<IFileSystem>();
         fileSystem.Setup(x => x.GetValidFilename(It.IsAny<string>())).Returns((string name) => name);
+        BaseItem.FileSystem = fileSystem.Object;
+    }
+
+    private static void SetupStrippingFileSystem()
+    {
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem
+            .Setup(x => x.GetValidFilename(It.IsAny<string>()))
+            .Returns((string name) => new string(name
+                .Where(c => c >= ' '
+                    && c != '<'
+                    && c != '>'
+                    && c != '|'
+                    && c != ':'
+                    && c != '*'
+                    && c != '?'
+                    && c != '\\'
+                    && c != '/'
+                    && !char.IsControl(c))
+                .ToArray()));
         BaseItem.FileSystem = fileSystem.Object;
     }
 

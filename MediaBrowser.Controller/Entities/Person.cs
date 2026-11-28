@@ -100,6 +100,12 @@ namespace MediaBrowser.Controller.Entities
         {
             var validFilename = normalizeName ? GetItemByNameFolderName(name) : name;
 
+            // Keep a path below the People root even for a caller that asked for the raw name.
+            if (string.IsNullOrEmpty(validFilename) || validFilename == "." || validFilename == "..")
+            {
+                validFilename = GetItemByNameFolderName(name);
+            }
+
             string subFolderPrefix = null;
 
             foreach (char c in validFilename)

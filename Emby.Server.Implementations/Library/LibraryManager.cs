@@ -627,6 +627,18 @@ namespace Emby.Server.Implementations.Library
 
         private void DeleteItemPath(BaseItem item, bool isRequiredForDelete, FileSystemMetadata fileSystemInfo)
         {
+            if (IsSharedMetadataPathOrAncestor(fileSystemInfo.FullName))
+            {
+                _logger.LogWarning(
+                    "Refusing to delete a shared metadata root or one of its ancestors, only removing from database, Type: {Type}, Name: {Name}, Path: {Path}, Id: {Id}",
+                    item.GetType().Name,
+                    item.Name ?? "Unknown name",
+                    fileSystemInfo.FullName,
+                    item.Id);
+
+                return;
+            }
+
             if (Directory.Exists(fileSystemInfo.FullName) || File.Exists(fileSystemInfo.FullName))
             {
                 try
@@ -703,14 +715,97 @@ namespace Emby.Server.Implementations.Library
             var itemPath = item.Path;
             if (!string.IsNullOrEmpty(pathToCheck) && !string.IsNullOrEmpty(itemPath))
             {
-                var cleanPath = _fileSystem.GetValidFilename(itemPath);
-                var cleanCheckPath = _fileSystem.GetValidFilename(pathToCheck);
-
-                return cleanPath.StartsWith(cleanCheckPath, StringComparison.Ordinal);
+                return IsPathAtOrBelowRoot(itemPath, pathToCheck);
             }
 
             return false;
         }
+
+        private string[] GetItemByNameMetadataRoots()
+        {
+            var applicationPaths = _configurationManager.ApplicationPaths;
+
+            return
+            [
+                applicationPaths.PeoplePath,
+                applicationPaths.ArtistsPath,
+                applicationPaths.GenrePath,
+                applicationPaths.StudioPath,
+                applicationPaths.YearPath,
+                applicationPaths.MusicGenrePath
+            ];
+        }
+
+        private bool IsSharedMetadataPathOrAncestor(string path)
+        {
+            var metadataPath = _configurationManager.ApplicationPaths.InternalMetadataPath;
+            if (string.IsNullOrEmpty(metadataPath))
+            {
+                return false;
+            }
+
+            var candidate = NormalizeMetadataPath(path);
+            if (candidate is null)
+            {
+                return false;
+            }
+
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var candidatePrefix = AppendDirectorySeparator(candidate);
+
+            // The internal metadata path is the parent of every item-by-name root, so checking the
+            // roots catches a path equal to one of them and the metadata path catches an ancestor.
+            foreach (var root in GetItemByNameMetadataRoots().Append(metadataPath))
+            {
+                var normalizedRoot = NormalizeMetadataPath(root);
+                if (normalizedRoot is null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(candidate, normalizedRoot, comparison)
+                    || normalizedRoot.StartsWith(candidatePrefix, comparison))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsPathAtOrBelowRoot(string path, string root)
+        {
+            var normalizedPath = NormalizeMetadataPath(path);
+            var normalizedRoot = NormalizeMetadataPath(root);
+            if (normalizedPath is null || normalizedRoot is null)
+            {
+                return false;
+            }
+
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return string.Equals(normalizedPath, normalizedRoot, comparison)
+                || normalizedPath.StartsWith(AppendDirectorySeparator(normalizedRoot), comparison);
+        }
+
+        private static string? NormalizeMetadataPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static string AppendDirectorySeparator(string path)
+            => Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
 
         private List<string> GetMetadataPaths(BaseItem item, IEnumerable<BaseItem> children)
         {

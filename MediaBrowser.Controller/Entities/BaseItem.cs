@@ -979,6 +979,16 @@ namespace MediaBrowser.Controller.Entities
             // Trim the period at the end because windows will have a hard time with that
             var validName = FileSystem.GetValidFilename(name).Trim().TrimEnd('.');
 
+            // A name made only of characters GetValidFilename strips, or of dots, leaves nothing to
+            // build a folder name from. Returning that empty string would make callers combine the
+            // shared metadata root with nothing and get the root itself, so use a stable placeholder
+            // instead: a readable prefix and a hash of the original name, which also keeps two
+            // different unusable names in separate folders.
+            if (string.IsNullOrEmpty(validName) || validName == "." || validName == "..")
+            {
+                return "_" + "-" + name.GetMD5().ToString("N", CultureInfo.InvariantCulture);
+            }
+
             // Most Linux filesystems cap a path component at 255 bytes, so a name past that cannot be
             // turned into a folder at all - and an entity with no folder can never be created, which
             // leaves the credit behind it stuck: not refreshable, not deletable, retried on every scan.
